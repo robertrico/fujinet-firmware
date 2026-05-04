@@ -658,7 +658,10 @@ success_is_true FileSystemSDFAT::start()
 #else /* SDMMC_HOST_WIDTH */
 
     // Set up a configuration to the SD host interface
-    sdmmc_host_t host_config = SDSPI_HOST_DEFAULT(); 
+    sdmmc_host_t host_config = SDSPI_HOST_DEFAULT();
+#ifdef SD_SPI_MAX_FREQ_KHZ
+    host_config.max_freq_khz = SD_SPI_MAX_FREQ_KHZ;
+#endif
 
     // Set up SPI bus
     spi_bus_config_t bus_cfg = 

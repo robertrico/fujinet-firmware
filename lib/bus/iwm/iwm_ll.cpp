@@ -86,7 +86,9 @@ void IRAM_ATTR phi_isr_handler(void *arg)
                 // Debug_printf("\nhello from ISR - control command!");
                 if (smartport.req_wait_for_falling_timeout(5500))
                 {
-                  Debug_printf("\nWRITE/CTRL received\nREQ timeout in ISR");
+                  // No Debug_printf — UART write from ISR blocks on FreeRTOS queue
+                  smartport.iwm_ack_set(); // deassert ACK (hi-Z) before returning
+                  smartport.spi_end();     // must end SPI transaction before returning
                   return;
                 }
                 memset(smartport.packet_buffer, 0, sizeof(smartport.packet_buffer));
@@ -102,11 +104,18 @@ void IRAM_ATTR phi_isr_handler(void *arg)
           }
         }
       }
+      else if (error == 1) // REQ timeout
+      {
+        // iwm_read_packet_spi already called spi_device_polling_end on timeout,
+        // so skip spi_end() to avoid double-ending the transaction (would
+        // trigger assert(host->cur_cs == handle->id) in the SPI driver)
+        break;
+      }
       else if (error == 2) // checksum error
       {
-        Debug_printf("\r\nISR Cmd Chksum error, calc %02x, pkt %02x", smartport.calc_checksum, smartport.pkt_checksum);
+        // No Debug_printf — UART write from ISR blocks on FreeRTOS queue
       }
-      // initial Req timeout (error==1) and checksum (error==2) just fall through here and we try again next time
+      // success (error==0) and checksum error (error==2) need spi_end to release the SPI bus
       smartport.spi_end();
       break;
     case sp_cmd_state_t::rxdata:
@@ -116,18 +125,23 @@ void IRAM_ATTR phi_isr_handler(void *arg)
           smartport.iwm_ack_clr();
           sp_command_mode = sp_cmd_state_t::command;
       }
+      else if (error == 1) // REQ timeout
+      {
+        // iwm_read_packet_spi already ended the SPI transaction on timeout,
+        // skip spi_end() to avoid double-end crash
+        break;
+      }
       else if (error == 2) // checksum error
       {
-        Debug_printf("\r\nISR Data Packet Chksum error, calc %02x, pkt %02x command = %02x", smartport.calc_checksum, smartport.pkt_checksum,SYSTEM_BUS.command_packet.command & 0x0f);
+        // No Debug_printf — UART write from ISR blocks on FreeRTOS queue
         /*We sometimes get garbage data packets with control code 0 commands, accept them as-is and go on*/
         if((SYSTEM_BUS.command_packet.command == 0x84) && (SYSTEM_BUS.command_packet.data[19] == 0x80)) {
-          Debug_printf("\r\nIgnoring bad data packet");
           smartport.iwm_ack_clr();
           sp_command_mode = sp_cmd_state_t::command;
         }
         // reset sp_command_mode to standy or leave to retry?
       }
-      // initial Req timeout (error==1) and checksum (error==2) just fall through here and we try again next time
+      // success (error==0) and checksum error (error==2) need spi_end to release the SPI bus
       smartport.spi_end();
       break;
     case sp_cmd_state_t::command:
@@ -660,8 +674,10 @@ void iwm_ll::setup_gpio()
 
   fnSystem.set_pin_mode(SP_DRIVE1, gpio_mode_t::GPIO_MODE_INPUT);
   fnSystem.set_pin_mode(SP_DRIVE2, gpio_mode_t::GPIO_MODE_INPUT, SystemManager::pull_updown_t::PULL_UP);
-  fnSystem.set_pin_mode(SP_EN35, gpio_mode_t::GPIO_MODE_INPUT);
-  fnSystem.set_pin_mode(SP_HDSEL, gpio_mode_t::GPIO_MODE_INPUT);
+  if (SP_EN35 != GPIO_NUM_NC)
+    fnSystem.set_pin_mode(SP_EN35, gpio_mode_t::GPIO_MODE_INPUT);
+  if (SP_HDSEL != GPIO_NUM_NC)
+    fnSystem.set_pin_mode(SP_HDSEL, gpio_mode_t::GPIO_MODE_INPUT);
 
 #ifdef SP_RD_BUFFER
   if (!fnSystem.no3state())

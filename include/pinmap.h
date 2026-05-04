@@ -8,6 +8,7 @@
 #include "pinmap/a2_fn10.h"
 #include "pinmap/a2_rev0.h"
 #include "pinmap/a2_d32pro.h"
+#include "pinmap/a2_custom_wrover.h"
 #include "pinmap/mac_rev0.h"
 #include "pinmap/atariv1.h"
 #include "pinmap/adamv1.h"

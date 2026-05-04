@@ -1109,6 +1109,15 @@ void SystemManager::check_hardware_ver()
     a2no3state = false;
     a2hasbuffer = true;
     _hardware_version = 5;
+#   elif defined(PINMAP_A2_CUSTOM_WROVER)
+    /* Byte Hamr: FPGA implements tri-state buffer in Verilog (rd_buf_en on IO25).
+       Skip all GPIO probing — IO25 and IO14 are connected to FPGA, not pull resistors.
+    */
+    a2hasbuffer = true;
+    a2no3state = true;
+    Debug_printf("Byte Hamr Custom WROVER: HASBUFFER Enabled, NO3STATE Enabled\r\n");
+    safe_reset_gpio = GPIO_NUM_NC;
+    _hardware_version = 3;  // Behave like Rev1 buffered bus
 #   elif defined(MASTERIES_REVAB)
     /* All Masteries boards have Tristate buffer. Check for pullup on IO14 to 
         determine if it's RevB
@@ -1222,7 +1231,8 @@ void SystemManager::check_hardware_ver()
     a2no3state = true;
     Debug_printf("FujiApple NO3STATE force enabled\r\n");
 #   endif
-    setup_card_detect((gpio_num_t)PIN_CARD_DETECT); // enable SD card detect
+    if (PIN_CARD_DETECT != GPIO_NUM_NC)
+        setup_card_detect((gpio_num_t)PIN_CARD_DETECT); // enable SD card detect
 #elif defined(BUILD_MAC)
 /*  Mac 68k
     Only Rev0
